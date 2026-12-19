@@ -52,3 +52,7 @@ Notes
 - Test 6 needs the flash image to be exactly the one built here (code at flash offset 0x10000).
 
 History, verified findings and open items: `docs/HARDWARE-VALIDATION.md`.
+
+`decode16.py CAPTURE.sr` decodes a hwtest16 sigrok capture (D0 = GPIO5, D1 = GPIO4, D2 = flash CS, D6 = flash SCLK): the two register words and the
+flash CS-low width per miss for each phase. `emu2sr.py emu.csv emu.sr` turns an `esp8266emu --icache-spi --gpio-pins 4-6,11 --gpio-csv` run into the same
+format, so the emulator and the chip go through the same decoder.
