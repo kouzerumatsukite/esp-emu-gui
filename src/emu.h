@@ -254,6 +254,8 @@ typedef struct {
     int  flip;          // TFT_FLIP_*: glass glued mirrored (applied before rotation)
     int  bl_pin;        // backlight GPIO (-1 = none, always lit)
     bool bl_active_low; // backlight lit when the pin is low
+    bool gram_random;   // power-on frame memory is per-unit noise (true) or black (false)
+    uint32_t gram_seed; // which unit: same seed = same power-on pattern on every power-up
 } st7735_cfg_t;
 
 typedef struct {

@@ -24,7 +24,8 @@ enum {
     TFT_FLIP_XY   = 3,
 };
 
-#define TFT_BL_HOLD_MS 20   // backlight counts as lit if driven active within this window (PWM)
+#define TFT_BL_HOLD_MS 20
+#define TFT_GRAM_SEED_DEFAULT 0x7F7135u  // power-on noise of the default "unit" (--tft-gram-seed)   // backlight counts as lit if driven active within this window (PWM)
 
 // Bus integration hooks called from soc.c (HSPI and bit-banged SPI)
 bool     tft_spi_hspi_active(uint32_t gpio_out, int *dc_out);
@@ -39,5 +40,6 @@ uint16_t tft_spi_gram_read(int col, int row);               // RGB565 as stored 
 void     tft_spi_map_address(int x, int y, int *pc, int *pr);
 int      tft_spi_scroll_line(int line);
 bool     tft_spi_backlight_lit(void);
+uint16_t tft_spi_power_on_pixel(uint32_t seed, int col, int row);
 
 #endif // TFT_SPI_H

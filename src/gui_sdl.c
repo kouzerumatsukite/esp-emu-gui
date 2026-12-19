@@ -597,7 +597,7 @@ typedef enum {
     MI_EMU_PAUSE, MI_EMU_HARD_RESET, MI_EMU_SOFT_RESET,
     MI_EMU_SPEED, MI_EMU_HALF, MI_EMU_DOUBLE, MI_EMU_SET_MIPS, MI_EMU_CPU, MI_EMU_LAYOUT, MI_EMU_SCALE, MI_EMU_FPS,
     MI_MOD_ST_EN, MI_MOD_ST_CTRL, MI_MOD_ST_RES, MI_MOD_ST_ROT, MI_MOD_ST_BUS, MI_MOD_ST_DC, MI_MOD_ST_CS, MI_MOD_ST_MOSI, MI_MOD_ST_SCK,
-    MI_MOD_ST_WIN, MI_MOD_ST_OFFX, MI_MOD_ST_OFFY, MI_MOD_ST_FLIP, MI_MOD_ST_BL, MI_MOD_ST_BL_LVL,
+    MI_MOD_ST_WIN, MI_MOD_ST_OFFX, MI_MOD_ST_OFFY, MI_MOD_ST_FLIP, MI_MOD_ST_BL, MI_MOD_ST_BL_LVL, MI_MOD_ST_GRAM,
     MI_MOD_SSD_EN, MI_MOD_SSD_CTRL, MI_MOD_SSD_BUS, MI_MOD_SSD_RES, MI_MOD_SSD_ROT, MI_MOD_SSD_COLOR, MI_MOD_SSD_PRESET,
     MI_MOD_SSD_PIN1, MI_MOD_SSD_PIN2, MI_MOD_SSD_PIN3, MI_MOD_SSD_PIN4,
     MI_MOD_HC595_EN, MI_MOD_HC595_BUS, MI_MOD_HC595_CNT, MI_MOD_PCF_EN, MI_MOD_PCF_ADDR, MI_MOD_LA,
@@ -661,6 +661,7 @@ static const MenuEntry MENU_MOD[] = {
     { MI_MOD_ST_FLIP, true },
     { MI_MOD_ST_BL, true },
     { MI_MOD_ST_BL_LVL, true },
+    { MI_MOD_ST_GRAM, true },
     { MI_SEP, true },
     { MI_MOD_SSD_EN, true },
     { MI_MOD_SSD_CTRL, true },
@@ -896,6 +897,7 @@ static void format_menu_label(MenuItemId id, char *buf, size_t cap)
         else                  snprintf(buf, cap, "  Backlight:  < %s >", gpio_pin_label(st.bl_pin));
         break;
     case MI_MOD_ST_BL_LVL:    snprintf(buf, cap, "  BL Active:  < %s >", st.bl_active_low ? "Low" : "High"); break;
+    case MI_MOD_ST_GRAM:      snprintf(buf, cap, "  Power-on RAM: < %s >", st.gram_random ? "Noise" : "Black"); break;
 
     case MI_MOD_SSD_EN:       snprintf(buf, cap, "OLED Display: [%s]", ol.enabled ? "ON " : "OFF"); break;
     case MI_MOD_SSD_CTRL: {
@@ -1291,6 +1293,7 @@ static int handle_menu_click(MenuItemId id, int dir, uint64_t now_ns)
     case MI_MOD_ST_FLIP: st.flip = (st.flip + dir + 4) & 3; soc_st7735_config_ex(&st); return GUI_ACT_NONE;
     case MI_MOD_ST_BL:   st.bl_pin = wrap_pin(st.bl_pin, dir, true); soc_st7735_config_ex(&st); return GUI_ACT_NONE;
     case MI_MOD_ST_BL_LVL: st.bl_active_low = !st.bl_active_low; soc_st7735_config_ex(&st); return GUI_ACT_NONE;
+    case MI_MOD_ST_GRAM:   st.gram_random = !st.gram_random; soc_st7735_config_ex(&st); return GUI_ACT_NONE;
 
     case MI_MOD_SSD_EN:
         ol.enabled = !ol.enabled;

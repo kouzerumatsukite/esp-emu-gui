@@ -303,6 +303,8 @@ const st = {
   yOff: 0,
   winFixed: false,  // true: xOff/yOff place the glass in frame memory (hardware); false: follow MADCTL
   gramW: 0, gramH: 0, // frame-memory override (0 = controller native)
+  gramRandom: false, // power-on frame memory: per-unit noise (same at every power-up) or black
+  gramSeed: 0x7F7135,
   flip: 0,          // 1 = x, 2 = y, 3 = both (glass glued mirrored)
   bl: -1,           // backlight GPIO, -1 = always lit
   blLow: false,
@@ -334,7 +336,7 @@ const st = {
     let gw = this.gramW > 0 ? this.gramW : n[0], gh = this.gramH > 0 ? this.gramH : n[1];
     gw = Math.min(480, Math.max(gw, this.xOff + this.w));
     gh = Math.min(480, Math.max(gh, this.yOff + this.h));
-    if (gw !== this.gw || gh !== this.gh) { this.gw = gw; this.gh = gh; this.gram.fill(0); }
+    if (gw !== this.gw || gh !== this.gh) { this.gw = gw; this.gh = gh; this.fillPowerOn(); }
     if (!this.scroll) { this.tfa = 0; this.vsa = this.gh; this.bfa = 0; }
     if (this.pel >= this.gh) this.pel = this.gh - 1;
     this.dirty = true;
@@ -356,8 +358,22 @@ const st = {
     this.dirty = true;
   },
 
+  // Same noise as tft_spi_power_on_pixel(): depends only on the seed and the cell
+  powerOnPixel(col, row) {
+    let h = (this.gramSeed ^ Math.imul(row, 0x9E3779B1) ^ Math.imul(col, 0x85EBCA77)) >>> 0;
+    h ^= h >>> 16; h = Math.imul(h, 0x7FEB352D);
+    h ^= h >>> 15; h = Math.imul(h, 0x846CA68B);
+    h ^= h >>> 16;
+    return h & 0xffff;
+  },
+  fillPowerOn() {
+    if (!this.gramRandom) { this.gram.fill(0); return; }
+    for (let r = 0; r < this.gh; r++)
+      for (let c = 0; c < this.gw; c++) this.gram[r * this.gw + c] = this.powerOnPixel(c, r);
+  },
+
   reset() {
-    this.gram.fill(0);
+    this.fillPowerOn();
     this.madctl = 0;
     this.colmod = (this.controller === 'ili9488') ? 0x06 : 0x05;
     this.resetRegs();
@@ -958,7 +974,13 @@ self.onmessage = async (ev) => {
         if (c.flip != null) st.flip = c.flip & 3;
         if (c.bl != null) { st.bl = (c.bl | 0) >= 0 && (c.bl | 0) <= 48 ? (c.bl | 0) : -1; st.blLevelHigh = undefined; }
         if (c.blLow != null) st.blLow = !!c.blLow;
+        const gramRandom = (c.gramInit || 'auto') === 'auto' ? st.winFixed : c.gramInit === 'random';
+        const gramSeed = c.gramSeed == null ? st.gramSeed : (c.gramSeed >>> 0);
+        const refill = gramRandom !== st.gramRandom || (gramRandom && gramSeed !== st.gramSeed);
+        st.gramRandom = gramRandom; st.gramSeed = gramSeed;
+        const ogw = st.gw, ogh = st.gh;
         st.updateGram();
+        if (refill && ogw === st.gw && ogh === st.gh) st.fillPowerOn();
         st.x1 = st.w - 1; st.y1 = st.h - 1;
         if (changed && emu) rebuildCosim();
         flushDisplay(true);

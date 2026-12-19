@@ -301,6 +301,39 @@ static void flip_and_backlight(void)
     soc_set_input(5, -1);
 }
 
+static void power_on_noise(void)
+{
+    static uint16_t first[240 * 320];
+    setup(TFT_CTRL_ST7789, 240, 240, true, 0, 0);
+    st7735_cfg_t c; soc_st7735_get_config(&c);
+    c.gram_random = true; c.gram_seed = 0x7F7135u; soc_st7735_config_ex(&c);
+    CHECK(tft_spi_gram_read(5, 7) == tft_spi_power_on_pixel(0x7F7135u, 5, 7));
+    CHECK(tft_spi_power_on_pixel(0x7F7135u, 5, 7) == 46879);          // same value as the web worker
+    int nonzero = 0;
+    for (int r = 0; r < 320; r++)
+        for (int k = 0; k < 240; k++) { first[r * 240 + k] = tft_spi_gram_read(k, r); nonzero += first[r * 240 + k] != 0; }
+    CHECK(nonzero > 240 * 320 * 9 / 10);
+    render();
+    CHECK(lit_count() > 240 * 240 * 9 / 10);                           // noise shows until the firmware draws
+
+    fill(0, 0, 4, 4, 0xF800);
+    cmd(0x01);                                                          // SWRESET keeps the memory
+    CHECK(tft_spi_gram_read(1, 1) == 0xF800);
+    soc_reset(false);                                                   // ESP reset: the panel keeps its memory
+    CHECK(tft_spi_gram_read(1, 1) == 0xF800);
+    soc_power_on();                                                     // power cycle: the same noise again
+    bool same = true;
+    for (int r = 0; r < 320 && same; r++)
+        for (int k = 0; k < 240; k++) if (tft_spi_gram_read(k, r) != first[r * 240 + k]) { same = false; break; }
+    CHECK(same);
+
+    c.gram_seed = 1; soc_st7735_config_ex(&c);                          // another unit: other noise
+    CHECK(tft_spi_gram_read(5, 7) == tft_spi_power_on_pixel(1u, 5, 7));
+    CHECK(tft_spi_gram_read(5, 7) != first[7 * 240 + 5] || tft_spi_gram_read(6, 7) != first[7 * 240 + 6]);
+    c.gram_random = false; soc_st7735_config_ex(&c);                    // black
+    CHECK(tft_spi_gram_read(5, 7) == 0);
+}
+
 int main(void)
 {
     st7789_rotations_fixed();
@@ -311,6 +344,7 @@ int main(void)
     scroll();
     modes();
     flip_and_backlight();
+    power_on_noise();
     printf("tft_spi: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }

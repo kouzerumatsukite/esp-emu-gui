@@ -660,6 +660,7 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
           <select id="stFlip" title="Glass glued mirrored (applied before rotation)"><option value="0">No flip</option><option value="1">Flip X</option><option value="2">Flip Y</option><option value="3">Flip XY</option></select>
           <label title="Backlight GPIO (-1 = always lit). Lit while driven active, or within the last 20 ms (PWM)">BL<input id="stBl" type="number" min="-1" max="48" value="-1" style="width:42px"></label>
           <select id="stBlLvl" title="Backlight active level"><option value="0">BL high</option><option value="1">BL low</option></select>
+          <select id="stGram" title="Frame memory at power-on: noise like a real panel (the same at every power-up of one unit) or black. Auto = noise with a Fixed window"><option value="auto">RAM auto</option><option value="random">RAM noise</option><option value="zero">RAM black</option></select>
           <select id="stRot" title="Rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select>
           <label>DC<input id="stDc" type="number" min="0" max="48" value="5" style="width:42px"></label>
           <label>CS<input id="stCs" type="number" min="-1" max="48" value="4" style="width:42px"></label>
@@ -2200,7 +2201,8 @@ function syncSt7735() {
   const winFixed = $('stWin') ? $('stWin').value === '1' : false;
   const flip = $('stFlip') ? +$('stFlip').value : 0;
   const bl = $('stBl') ? +$('stBl').value : -1, blLow = $('stBlLvl') ? $('stBlLvl').value === '1' : false;
-  cmd({ cmd: 'st7735', controller: ctrl, enabled: en, bus: +$('stBus').value, dc: +$('stDc').value, cs: +$('stCs').value, mosi: ACTIVE_CHIP === 'esp8266' ? 13 : 23, sck: ACTIVE_CHIP === 'esp8266' ? 14 : 18, w, h, rot: +$('stRot').value, xOff, yOff, bgr, inv, winFixed, flip, bl, blLow });
+  const gramInit = $('stGram') ? $('stGram').value : 'auto';
+  cmd({ cmd: 'st7735', controller: ctrl, enabled: en, bus: +$('stBus').value, dc: +$('stDc').value, cs: +$('stCs').value, mosi: ACTIVE_CHIP === 'esp8266' ? 13 : 23, sck: ACTIVE_CHIP === 'esp8266' ? 14 : 18, w, h, rot: +$('stRot').value, xOff, yOff, bgr, inv, winFixed, flip, bl, blLow, gramInit });
 }
 function syncSsd1306() {
   const [w, h] = $('ssdRes').value.split('x').map(Number);
@@ -2240,7 +2242,7 @@ if ($('stVariant')) {
     syncSt7735();
   };
 }
-['stEn','stBus','stRes','stRot','stDc','stCs','stXOff','stYOff','stWin','stFlip','stBl','stBlLvl'].forEach(id => { if ($(id)) $(id).onchange = syncSt7735; });
+['stEn','stBus','stRes','stRot','stDc','stCs','stXOff','stYOff','stWin','stFlip','stBl','stBlLvl','stGram'].forEach(id => { if ($(id)) $(id).onchange = syncSt7735; });
 ['ssdEn','ssdCtrl','ssdBus','ssdRes','ssdCol','ssdSda','ssdScl'].forEach(id => $(id).onchange = syncSsd1306);
 
 let profUnit = 'pct'; // 'pct' | 'unit'

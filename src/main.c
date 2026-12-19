@@ -867,11 +867,12 @@ static void handle_command(char *line)
     } else if (!strcmp(cmd, "st7735")) {
         int en, bus, dc, cs, mosi, sck, w, h, rot;
         int ctrl = 0, x_off = 0, y_off = 0, bgr = 0, inv = 0;
-        int fixed = 0, flip = 0, bl = -1, bl_low = 0, gw = 0, gh = 0;
-        int n = sscanf(line, "%*s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+        int fixed = 0, flip = 0, bl = -1, bl_low = 0, gw = 0, gh = 0, grand = 0;
+        int gseed = TFT_GRAM_SEED_DEFAULT;
+        int n = sscanf(line, "%*s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %i",
                        &en, &bus, &dc, &cs, &mosi, &sck, &w, &h, &rot,
                        &ctrl, &x_off, &y_off, &bgr, &inv,
-                       &fixed, &flip, &bl, &bl_low, &gw, &gh);
+                       &fixed, &flip, &bl, &bl_low, &gw, &gh, &grand, &gseed);
         if (n >= 9) {
             st7735_cfg_t cfg; soc_st7735_get_config(&cfg);
             cfg.enabled = (en != 0); cfg.bus_mode = bus; cfg.dc_pin = dc; cfg.cs_pin = cs;
@@ -891,6 +892,8 @@ static void handle_command(char *line)
                 cfg.gram_w = gw;
                 cfg.gram_h = gh;
             }
+            if (n >= 21) cfg.gram_random = (grand != 0);
+            if (n >= 22) cfg.gram_seed = (uint32_t)gseed;
             soc_st7735_config_ex(&cfg);
             emit_displays(true);
         }
@@ -2230,6 +2233,9 @@ static void usage_exit(int code)
         "                         MADCTL MX/MY/MV like earlier versions\n"
         "  --tft-gram WxH         frame-memory size (default per controller: ST7735 132x162, ST7789/ILI9341 240x320,\n"
         "                         ILI9488/ST7796 320x480, GC9A01 240x240)\n"
+        "  --tft-gram-init MODE   frame memory at power-on: random (per-unit noise, the same on every power-up,\n"
+        "                         like real panels) or zero (black). Default: random with --tft-offset, else zero\n"
+        "  --tft-gram-seed N      which unit's power-on noise (default 0x7F7135); implies random unless zero is set\n"
         "  --tft-flip MODE        glass glued mirrored: none (default), x, y, xy (before --st7735-rot)\n"
         "  --tft-bl PIN           backlight GPIO: screen dark unless driven active in the last 20 ms (PWM = lit)\n"
         "  --tft-bl-active LEVEL  backlight active level: high (default) or low\n"
@@ -2280,6 +2286,8 @@ static void usage(void) { usage_exit(2); }
 static int st7735_ctrl = TFT_CTRL_ST7735;
 static int tft_off_x = 0, tft_off_y = 0, tft_gram_w = 0, tft_gram_h = 0, tft_flip = TFT_FLIP_NONE, tft_bl = -1;
 static bool tft_win_fixed = false, tft_bl_low = false;
+static int tft_gram_init = -1;   // -1 auto: noise with --tft-offset (hardware model), black otherwise
+static uint32_t tft_gram_seed = TFT_GRAM_SEED_DEFAULT;
 
 static int parse_tft_flip(const char *v)
 {
@@ -2421,6 +2429,8 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(a, "--tft-gram") && v) { if (sscanf(v, "%dx%d", &tft_gram_w, &tft_gram_h) != 2) usage(); i++; }
         else if (!strcmp(a, "--tft-flip") && v) { tft_flip = parse_tft_flip(v); i++; }
+        else if (!strcmp(a, "--tft-gram-init") && v) { tft_gram_init = !strcmp(v, "zero") ? 0 : !strcmp(v, "random") ? 1 : -1; i++; }
+        else if (!strcmp(a, "--tft-gram-seed") && v) { tft_gram_seed = (uint32_t)strtoul(v, NULL, 0); if (tft_gram_init < 0) tft_gram_init = 1; i++; }
         else if (!strcmp(a, "--tft-bl") && v) { tft_bl = atoi(v); i++; }
         else if (!strcmp(a, "--tft-bl-active") && v) { tft_bl_low = !strcmp(v, "low"); i++; }
         else if (!strcmp(a, "--st7735-rot") && v) { int r = atoi(v); st7735_rot = (r >= 90 ? (r / 90) : r) & 3; i++; }
@@ -2543,7 +2553,8 @@ int main(int argc, char **argv)
             .panel_inv = (st7735_ctrl == TFT_CTRL_ST7789 || st7735_ctrl == TFT_CTRL_GC9A01),
             .window_fixed = tft_win_fixed, .x_off = tft_off_x, .y_off = tft_off_y,
             .gram_w = tft_gram_w, .gram_h = tft_gram_h, .flip = tft_flip,
-            .bl_pin = tft_bl, .bl_active_low = tft_bl_low
+            .bl_pin = tft_bl, .bl_active_low = tft_bl_low,
+            .gram_random = (tft_gram_init < 0) ? tft_win_fixed : (tft_gram_init != 0), .gram_seed = tft_gram_seed
         };
         soc_st7735_config_ex(&stc);
         ssd1306_cfg_t ssd = {

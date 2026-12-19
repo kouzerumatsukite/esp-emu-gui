@@ -47,6 +47,8 @@ static int      tft_gram_cfg_h = 0;
 static int      tft_flip      = TFT_FLIP_NONE;
 static int      tft_bl_pin    = -1;      // -1: no backlight model (always lit)
 static bool     tft_bl_active_low = false;
+static bool     tft_gram_random = false; // power-on frame memory: per-unit noise (true) or black
+static uint32_t tft_gram_seed = TFT_GRAM_SEED_DEFAULT;
 static bool     tft_panel_bgr = true;    // most ST7735 modules are BGR panels
 static bool     tft_panel_inv = false;
 
@@ -98,6 +100,25 @@ void tft_spi_native_gram(int ctrl, int *gw, int *gh)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+// Power-on frame-memory content. Real panels come up with noise that differs from unit to unit but is
+// the same at every power-up of one unit, so the value only depends on the seed and the cell.
+uint16_t tft_spi_power_on_pixel(uint32_t seed, int col, int row)
+{
+    uint32_t h = seed ^ ((uint32_t)row * 0x9E3779B1u) ^ ((uint32_t)col * 0x85EBCA77u);
+    h ^= h >> 16; h *= 0x7FEB352Du;
+    h ^= h >> 15; h *= 0x846CA68Bu;
+    h ^= h >> 16;
+    return (uint16_t)h;
+}
+
+static void tft_fill_power_on(void)
+{
+    if (!tft_gram_random) { memset(tft_gram, 0, sizeof(tft_gram)); return; }
+    for (int r = 0; r < tft_gh; r++)
+        for (int c = 0; c < tft_gw; c++)
+            tft_gram[r * tft_gw + c] = tft_spi_power_on_pixel(tft_gram_seed, c, r);
+}
+
 static void tft_update_gram_size(void)
 {
     int gw, gh;
@@ -111,7 +132,7 @@ static void tft_update_gram_size(void)
     gh = clampi(gh, 1, TFT_MAX_H);
     if (gw != tft_gw || gh != tft_gh) {
         tft_gw = gw; tft_gh = gh;
-        memset(tft_gram, 0, sizeof(tft_gram));
+        tft_fill_power_on();
     }
 }
 
@@ -202,9 +223,10 @@ static void tft_reset_regs(void)
     tft_x = 0; tft_y = 0;
 }
 
+// Power-up of the panel: frame memory to its power-on content, registers to defaults
 void soc_st7735_clear(void)
 {
-    memset(tft_gram, 0, sizeof(tft_gram));
+    tft_fill_power_on();
     tft_madctl = 0;
     tft_colmod = (tft_ctrl == TFT_CTRL_ILI9488) ? 0x06u : 0x05u;
     tft_reset_regs();
@@ -245,7 +267,12 @@ void soc_st7735_config_ex(const st7735_cfg_t *cfg)
     tft_bl_active_low = cfg->bl_active_low;
     tft_panel_bgr = cfg->panel_bgr;
     tft_panel_inv = cfg->panel_inv;
+    bool refill   = (tft_gram_random != cfg->gram_random) || (cfg->gram_random && tft_gram_seed != cfg->gram_seed);
+    tft_gram_random = cfg->gram_random;
+    tft_gram_seed = cfg->gram_seed;
+    int old_gw = tft_gw, old_gh = tft_gh;
     tft_update_gram_size();
+    if (refill && old_gw == tft_gw && old_gh == tft_gh) tft_fill_power_on();
     if (tft_psl >= tft_gh) tft_psl = 0;
     if (tft_pel >= tft_gh) tft_pel = tft_gh - 1;
     if (!tft_scroll) { tft_tfa = 0; tft_vsa = tft_gh; tft_bfa = 0; }
@@ -280,6 +307,8 @@ void soc_st7735_get_config(st7735_cfg_t *out)
     out->flip       = tft_flip;
     out->bl_pin     = tft_bl_pin;
     out->bl_active_low = tft_bl_active_low;
+    out->gram_random = tft_gram_random;
+    out->gram_seed  = tft_gram_seed;
 }
 
 void soc_st7735_config(int dc_pin, int cs_pin, int w, int h)

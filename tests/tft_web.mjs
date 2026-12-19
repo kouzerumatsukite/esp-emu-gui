@@ -1,6 +1,6 @@
 // Checks the ESP32 web worker's TFT model (gui/esp32_worker.js `st`) against the same cases as
 // tests/tft_spi.c: rotations on a 240x240 ST7789, 12-bit COLMOD, RAMWRC, scroll, follow window,
-// glass flip and backlight. Run: node tests/tft_web.mjs
+// glass flip, backlight and power-on noise. Run: node tests/tft_web.mjs
 import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../gui/esp32_worker.js', import.meta.url), 'utf8');
@@ -29,5 +29,7 @@ cfg({h:320}); send(false,0x33); send(true,0,0,1,64,0,0); send(false,0x37); send(
 cfg({controller:'st7735',w:128,h:128,xOff:2,yOff:1,winFixed:false}); send(false,0x36); send(true,0xC0); win(2,1,2,1); send(false,0x2c); send(true,0xf8,0); let v=view(); CHECK(v.at(127,127)===0xf800,'follow');
 cfg({flip:1}); win(0,0,0,0); send(false,0x2c); send(true,0xf8,0); v=view(); CHECK(v.at(239,0)===0xf800,'flip');
 cfg({bl:5, blLow:true}); win(0,0,0,0); send(false,0x2c); send(true,0xf8,0); st.onPinLevels(1n<<5n); st.blOnAt=-1e9; v=view(); CHECK(v.at(0,0)===0,'bl off'); st.onPinLevels(0n); v=view(); CHECK(v.at(0,0)===0xf800,'bl on');
+cfg({}); st.gramRandom = true; st.gramSeed = 0x7F7135; st.reset(); CHECK(st.powerOnPixel(5, 7) === 46879 && st.gram[7 * 240 + 5] === 46879 && st.gram[0] === 64882, 'power-on noise matches C');
+st.gramSeed = 1; CHECK(st.powerOnPixel(239, 319) === 62241, 'seed 1'); st.gramRandom = false;
 console.log(`tft_web: ${fails ? 'FAIL' : 'PASS'} (${fails} failures)`);
 process.exit(fails ? 1 : 0);
