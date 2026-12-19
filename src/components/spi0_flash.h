@@ -10,7 +10,8 @@
 void spi0_reset(void);                       // after the peri[] backing store was cleared
 void spi0_icache_read(uint32_t flash_off, uint8_t *dst, uint32_t n, uint64_t start_tick, uint32_t ticks_per_clk);
 
-// APB clocks per SPI0 (flash) clock. Once the guest has written SPI_CLOCK (bit 31 CLK_EQU_SYSCLK = /1, else
-// (CLKDIV_PRE bits 30:18 + 1) * (CLKCNT_N bits 17:12 + 1), e.g. 0x1001 = /2, 0x2002 = /3, 0x3003 = /4) it sets the flash clock;
-// before that the divider the boot ROM left in SPI_CTRL (from the image header) applies.
+// APB clocks per SPI0 (flash) clock, measured with hwtest16: after a write to SPI_CLOCK it follows SPI_CLOCK (bit 31 CLK_EQU_SYSCLK
+// = /1, else (CLKDIV_PRE bits 30:18 + 1) * (CLKCNT_N bits 17:12 + 1), so 0 = /1, 0x1001 = /2, 0x3043 = /4); after a write to SPI_CTRL
+// it follows SPI_CTRL (bit 12 = /1, else bits 11:8 + 1). The boot ROM leaves both set to the header's divider.
 uint32_t spi0_clock_div(void);
+void spi0_clock_written(uint32_t off);       // after a guest write to SPI0 CTRL (0x208) or CLOCK (0x218)

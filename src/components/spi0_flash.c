@@ -48,7 +48,11 @@ void soc_flash_set_qe(bool on) { if (on) flash_chip.sr2 |= FLASH_SR2_QE; else fl
 uint32_t soc_flash_status(void) { return flash_chip.sr1 | (flash_chip.wel ? 2u : 0) | ((uint32_t)flash_chip.sr2 << 8); }
 
 // ROM SPIFlashCnfig(): SPI_CTRL gets RESANDRES|SHARE_BUS|WP_REG, the mode bit for the image header's flash mode, and
-// the clock divider (0x1000 = 80 MHz, else 0x0101/0x0202/0x0313 for 40/26.7/20 MHz).
+// the clock divider (0x1000 = 80 MHz, else 0x0101/0x0202/0x0313 for 40/26.7/20 MHz); SPI_CLOCK gets the same divider.
+// Measured (hwtest16, bare-metal image, header 40m DIO, read back on a real chip): SPI_CTRL = 0x00E8A313, SPI_CLOCK = 0x00003043.
+// Bits 22 and 13 are set there too (13 = FASTRD; it does not change the read mode while a DIO/QIO/... bit is set). Only DIO was
+// measured; the other modes are assumed to get the same extra bits.
+static bool clk_from_ctrl;   // the last write went to SPI_CTRL: its divider bits set the flash clock (hwtest16 phases 8..10)
 static void spi0_init_from_header(void)
 {
     uint32_t mode = E.flash && E.flash_size > 3 ? E.flash[2] : 2, freq = E.flash && E.flash_size > 3 ? E.flash[3] & 15u : 0;
@@ -56,9 +60,11 @@ static void spi0_init_from_header(void)
     else if (freq == 0) freq = 2;   // measured (hwtest10/15, bare-metal image, header 40m DIO): a refill takes 152 clocks at APB/4 (20 MHz at APB 80, 13 MHz at 52), not 40 MHz
     static const uint32_t mode_bit[4] = { 1u << 24, 1u << 20, 1u << 23, 1u << 14 };
     uint32_t f = freq == 0xF ? 1 : freq == 1 ? 3 : freq == 2 ? 4 : 2;
-    uint32_t ctrl = 0x288000u | mode_bit[mode < 4 ? mode : 2];
+    uint32_t ctrl = 0x68A000u | mode_bit[mode < 4 ? mode : 2];
     ctrl |= f == 1 ? 0x1000u : (((f - 1) << 8) + f + (((f >> 1) - 1) << 4) - 1);
     peri[SPI0_CTRL_REG] = ctrl;
+    peri[SPI0_CLOCK_REG] = f == 1 ? 0x80000000u : ((f - 1) << 12) | (((f >> 1) - 1) << 6) | (f - 1);   // /4 = 0x3043 (measured)
+    clk_from_ctrl = false;
     peri[SPI0_USER_REG] = 4;                                 // SPI_CS_SETUP
     flash_chip_reset(&flash_chip, mode < 2);                 // the boot ROM enables QE for QIO/QOUT images
 }
@@ -242,15 +248,21 @@ static void spi0_emit_waveforms(uint64_t start_tick, uint32_t ticks_per_clk,
     spi0_emit_pin(t, mask, cur, 11, 1);
 }
 
+// Measured (hwtest16): SPI_CLOCK sets the flash clock (0x80000000 = /1, 0x1001 = /2, 0x3043 = /4, 0x70C7 = /8, 0xF1CF = /16,
+// prescaler 1 + N 1 = /4), and SPI_CLOCK = 0 gives /1. Writing SPI_CTRL afterwards switches to its divider (bit 12 = /1, else
+// bits 11:8 + 1): with the same final register values, CLOCK=0 then CTRL=0x00E8A313 refilled at /4, CLOCK=0 alone at /1.
+// Whether the CTRL write also rewrites the SPI_CLOCK word is not known (not read back), so the register is left as written.
+void spi0_clock_written(uint32_t off) { clk_from_ctrl = off == 0x208; }
+
 uint32_t spi0_clock_div(void)
 {
-    uint32_t clk = peri[SPI0_CLOCK_REG];
-    if (clk) {
-        if (clk & 0x80000000u) return 1;
-        return (((clk >> 18) & 0x1FFFu) + 1u) * (((clk >> 12) & 0x3Fu) + 1u);
+    if (clk_from_ctrl) {
+        uint32_t ctrl = peri[SPI0_CTRL_REG];
+        return (ctrl & 0x1000u) ? 1u : (((ctrl >> 8) & 0xFu) + 1u);
     }
-    uint32_t ctrl = peri[SPI0_CTRL_REG];
-    return (ctrl & 0x1000u) ? 1u : (((ctrl >> 8) & 0xFu) + 1u);
+    uint32_t clk = peri[SPI0_CLOCK_REG];
+    if (clk & 0x80000000u) return 1;
+    return (((clk >> 18) & 0x1FFFu) + 1u) * (((clk >> 12) & 0x3Fu) + 1u);
 }
 
 void spi0_icache_read(uint32_t flash_off, uint8_t *dst, uint32_t n, uint64_t start_tick, uint32_t ticks_per_clk)

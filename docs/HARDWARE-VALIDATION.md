@@ -37,7 +37,7 @@ Image sources: `examples/hwtest/` (`hwtest.c`, `build.sh`, `README.md` with the 
 | 10, 15 | iCache layout probes with flash CS as extra channel | yes | Layout and replacement verified, flash clock found |
 | 11, 12 | I2S TX from the CPU FIFO / via SLC DMA (GPIO15 BCK, GPIO2 WS, GPIO3 DATA) | **no** | Register layout unverified |
 | 14 | Sigma-delta at every clock step | yes | Exact; gave the APB per clock step |
-| 16 | Does SPI0_CLOCK (0x60000218) set the flash clock, or only SPI_CTRL? Prints the original SPI_CTRL/SPI_CLOCK words on GPIO4 | **no** | Capture pending |
+| 16 | Does SPI0_CLOCK (0x60000218) set the flash clock, or only SPI_CTRL? Prints the original SPI_CTRL/SPI_CLOCK words on GPIO4 | yes (80 MHz, 24 MS/s) | Done, emulator fixed; decode with `decode16.py` |
 | 17 | Timer interrupts polled via INTERRUPT: CCOMPARE0, FRC1 reload/one-shot, FRC2 alarm; phases 4..7 probe DPORT EDGE_INT_ENABLE bits | yes (v1..v4) | Done, emulator fixed |
 
 ## 3. Verified facts (measured on the real chip)
@@ -51,6 +51,11 @@ Image sources: `examples/hwtest/` (`hwtest.c`, `build.sh`, `README.md` with the 
   1 MB flash window hit without a flash access (not modelled).
 - **Flash refill**: with a header of 40m DIO the chip refills a 32 B line in 152 flash clocks at **APB/4** (7.58 us CS-low at APB 80 = 20 MHz, 11.7 us at APB 52).
   SCLK probing at 24 MS/s confirmed 20 MHz. A hit is 167..208 ns.
+- **Flash clock registers (hwtest16, 2026-12-19, 80 MHz image)**: after the ROM boot (header 40m DIO) SPI_CTRL = `0x00E8A313` and SPI_CLOCK = `0x00003043`
+  (/4). **SPI_CLOCK sets the flash clock**: 0x80000000 = 80 MHz (1.9 us refill), 0x1001 = 40 (3.8 us), 0x3043 = 20 (7.6 us), 0x70C7 = 10 (15.2 us),
+  0xF1CF = 5 (30.4 us), prescaler 1 + N 1 = 20; **SPI_CLOCK = 0 = sysclk** (1.9 us). The 152 clocks per refill hold at every rate. The register written
+  **last** decides: CLOCK=0 then a write of SPI_CTRL with bit 12 gives 80 MHz, with bits 11:8 = 3 gives 20 MHz, while CLOCK=0 alone (same final register
+  values as the bits 11:8 case) gives 80 MHz. Whether a CTRL write also rewrites the SPI_CLOCK word was not read back.
 - **Timers**: FRC1/FRC2 intervals match the model. CCOMPARE0 fires a few cycles early relative to the programmed value (10.04 us measured for 10 us after loop
   overhead). The **FRC1 interrupt only reaches the core with DPORT EDGE_INT_ENABLE (0x3FF00004) bit 1 set, FRC2 only with bit 2** (bits 3 and 4 do nothing).
   CCOMPARE (INTERRUPT bit 6) is level-like: `intclear` does not clear it, rewriting CCOMPARE0 does.
@@ -65,13 +70,16 @@ Image sources: `examples/hwtest/` (`hwtest.c`, `build.sh`, `README.md` with the 
   **Default reset clock is 52 MHz**; `--reset-clock 80` is for images that expect a preset clock (hand-written tests pin 80). FRC timers, watchdog, UART dividers,
   HSPI clock, sigma-delta and flash refill follow APB; CPU time and the ROM delay follow the CPU clock. See `AGENTS.md` invariant 9.
 - iCache: FIFO/alternate-way replacement; flash refill at APB/4 by default for a header-40m bare image, `--flash-mhz N` overrides; `SPI0_CLOCK` sets the refill
-  clock (that SPI0_CLOCK, not only SPI_CTRL, controls the real flash clock is **not confirmed** on hardware: hwtest16 is the check).
+  clock (confirmed by hwtest16).
+- SPI0 flash clock (hwtest16): reset SPI_CTRL/SPI_CLOCK = `0x00E8A313`/`0x00003043` as measured (bits 22 and 13 added to SPI_CTRL; other header modes assumed to
+  match), SPI_CLOCK = 0 is /1, and the register written last (SPI_CTRL or SPI_CLOCK) sets the divider (`spi0_clock_written()` in `src/components/spi0_flash.c`).
+  All ten phases now give the same CS-low widths as the capture (within 0.03 us).
 - Sigma-delta: unsigned target, APB-based clock. HSPI timing fixes from PR 33/36.
 - Timers: FRC1/FRC2 interrupts gated by DPORT EDGE_INT_ENABLE bits 1 and 2 (the watchdog was already gated by bit 0).
 
 ## 5. Open items (what is left)
 
-1. **Captures wanted from the user**: hwtest16 (SPI0_CLOCK), hwtest11 and hwtest12 (I2S/SLC), hwtest6. For 11/12 the emulator does not yet drive I2S pins at all
+1. **Captures wanted from the user**: hwtest11 and hwtest12 (I2S/SLC), hwtest6. For 11/12 the emulator does not yet drive I2S pins at all
    (`--i2s-out/--i2s-in` taps only), so a capture first decides whether the register layout (taken from the emulator and pvvx's `include/hw/i2s_reg.h`,
    `slc_register.h`) is right.
 2. **Pin waveforms the emulator does not drive**: HSPI CLK/MOSI/CS on GPIO12..15, UART TX lines (decoded bytes only), I2S BCK/WS/DATA. These block direct
@@ -92,6 +100,8 @@ Image sources: `examples/hwtest/` (`hwtest.c`, `build.sh`, `README.md` with the 
    re-run the flash-clock tests with other `FLASH_MHZ` builds; the user mentioned it but asked for nothing.
 10. **CI**: the macOS job is cancelled after ~1 s on every run (also on main); not related to these changes. The repository was renamed `kouzerumatsukite/espemu`
     (it was `esp-emu-gui`); API writes need the new name.
+11. **SPI0 CTRL vs CLOCK**: hwtest16 shows that the last write decides, but not whether a SPI_CTRL write rewrites the SPI_CLOCK word (a read-back
+    after the CTRL write would tell). The reset SPI_CTRL bits 22 and 13 were only seen with a DIO header.
 
 ## 6. Gotchas for the next person
 

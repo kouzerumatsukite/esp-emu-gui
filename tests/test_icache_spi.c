@@ -150,13 +150,16 @@ static void test_spi0_gpio_waveform_export(void)
     assert(mosi_edges > 0 && miso_edges > 0);
 }
 
-// SPI_CLOCK (0x60000218) sets the flash clock once the guest writes it: 80/40/26.7/20 MHz and other dividers.
+// SPI_CLOCK (0x60000218) sets the flash clock: 80/40/26.7/20 MHz and other dividers. Values and order from hwtest16 on a real chip.
 static void test_spi0_clock_register(void)
 {
     setup_flash(2 /* DIO */, false);
     E.tpc = 2; E.apb_khz = 80000;
-    peri[SPI0_CTRL_REG] = (peri[SPI0_CTRL_REG] & ~0x1F00u) | 0x0200u;   // boot-ROM style divider in SPI_CTRL (/3)
-    assert(spi0_clock_div() == 3);      // not written yet: SPI_CTRL decides
+    // Boot ROM state measured with hwtest16 (header 40m DIO, bare-metal 20 MHz default): both registers carry /4.
+    assert(peri[SPI0_CTRL_REG] == 0x00E8A313u && peri[SPI0_CLOCK_REG] == 0x00003043u);
+    assert(spi0_clock_div() == 4);
+    peri[SPI0_CTRL_REG] = (peri[SPI0_CTRL_REG] & ~0x1F00u) | 0x0200u; spi0_clock_written(0x208);   // SPI_CTRL divider /3, written last
+    assert(spi0_clock_div() == 3);
     static const struct { uint32_t clk, div; } cases[] = {
         { 0x80000000u, 1 },   // CLK_EQU_SYSCLK: 80 MHz
         { 0x00001001u, 2 },   // 40 MHz
@@ -165,15 +168,24 @@ static void test_spi0_clock_register(void)
         { 0x00005005u, 6 },
         { 0x00041000u, 4 },   // CLKDIV_PRE = 1, CLKCNT_N = 1
         { 0x0000F00Fu, 16 },
+        { 0x00000000u, 1 },   // measured: SPI_CLOCK = 0 refills at sysclk
     };
     icache_sync(); uint32_t base = 0;
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        peri[SPI0_CLOCK_REG] = cases[i].clk;
+        peri[SPI0_CLOCK_REG] = cases[i].clk; spi0_clock_written(0x218);
         assert(spi0_clock_div() == cases[i].div);
         icache_sync();
         if (cases[i].div == 1) base = IC.miss_ticks;
         assert(base && IC.miss_ticks == base * cases[i].div);
     }
+    // hwtest16 phases 8..10: the register that was written last decides.
+    uint32_t octrl = 0x00E8A313u;
+    peri[SPI0_CLOCK_REG] = 0; spi0_clock_written(0x218); peri[SPI0_CTRL_REG] = octrl | 0x1000u; spi0_clock_written(0x208);
+    assert(spi0_clock_div() == 1);                                        // CTRL fast-clock bit: 80 MHz
+    peri[SPI0_CLOCK_REG] = 0; spi0_clock_written(0x218); peri[SPI0_CTRL_REG] = octrl; spi0_clock_written(0x208);
+    assert(spi0_clock_div() == 4);                                        // CTRL divider 3: 20 MHz
+    peri[SPI0_CLOCK_REG] = 0; spi0_clock_written(0x218);
+    assert(spi0_clock_div() == 1);                                        // same registers, CLOCK written last: 80 MHz
     // Flash reads work at every divider, and a refill takes longer at a slower clock.
     peri[SPI0_CLOCK_REG] = 0x80000000u; icache_sync(); icache_flush();
     int ok = 1; uint64_t t0 = E.tick;
